@@ -1,0 +1,233 @@
+---
+title: "Regresion Lineal - Advertising"
+output: html_notebook
+---
+
+## Regresion Lineal
+
+En este ejercicio aplicaremos el metodo de Regresion Lineal  para analizar cómo la inversión en publicidad influye en las ventas.
+
+
+Se compararon tres enfoques de regresión lineal:
+
+* Modelo completo con todas las variables
+* Modelo simple con solo 1 variable predictora
+* Modelo stepwise con selección automática
+
+El objetivo es analizar cual es el enfoque que tenga mejor ajuste.
+
+Variable target: Sales: Representa la ventas
+
+Variables predictoras:
+* TV: inversion en publicidad en television
+* Radio: inversion en publicidad en radio
+* Newspaper: inversion en publicidad en diario
+
+Supuestos clásicos de regresión lineal:
+
+1. Linealidad
+2. Independencia de los errores: Los errores (residuos) deben ser independientes entre sí. No debería haber correlación entre observaciones.
+3. Homoscedasticidad (varianza constante de los errores): Los residuos deben tener varianza constante a lo largo de todos los niveles de las variables independientes.
+4. Normalidad de los errores:  Los errores deben seguir una distribución normal
+5. No multicolinealidad entre variables independientes: Las variables explicativas no deben estar fuertemente correlacionadas entre sí.
+6. Ausencia de errores de especificación: El modelo está correctamente especificado: no faltan variables relevantes ni se incluyen variables irrelevantes.
+
+
+```{r}
+# Evitamos mostrar los mensajes y advertencias en todos los chunks del documento
+knitr::opts_chunk$set(
+  echo = TRUE,       # Mostrar el código
+  warning = FALSE,   # Ocultar advertencias
+  message = FALSE    # Ocultar mensajes (por ejemplo, mensajes al cargar paquetes)
+)
+```
+
+
+```{r warning= FALSE, message=FALSE}
+# cargamos las librerias
+library(tidyverse)
+library(ggplot2)
+library(plotly)
+
+# cargamos el dataset
+advertising <- read.csv("advertising.csv")
+
+# mostramos las primeras 6 filas
+head(advertising)
+
+```
+
+```{r}
+# resumen estadistico
+summary(advertising)
+```
+```{r}
+str(advertising)
+```
+El dataset se encuentra limpio sin valores nulos.
+
+Todas las variables predictoras son numericas.
+
+## Regresion Lineal
+
+```{r}
+# separamos el dataset en train / test
+set.seed(123)
+
+n <- nrow(advertising)
+train_indices <- sample(1:n, n * 0.7)
+
+train_data <- advertising[train_indices, ]
+test_data <- advertising[-train_indices, ]
+```
+
+
+
+### Modelo Completo
+
+Utilizamos todas las variables predictoras
+
+```{r}
+# Aplicamos el modelo de regresion lineal
+lm_model <- lm(Sales ~., data = train_data)
+
+resumen  <- summary(lm_model)
+resumen 
+
+r2 <- resumen$r.squared
+r2_ajustado <- resumen$adj.r.squared
+
+# Predicción en test
+pred_test <- predict(lm_model, newdata = test_data)
+
+# Calcular R2 en test
+rss <- sum((test_data$Sales - pred_test)^2)
+tss <- sum((test_data$Sales - mean(test_data$Sales))^2)
+r2_test <- 1 - rss/tss
+cat("El R2 del test es:", r2_test)
+
+```
+En este modelo, algunas variables no resultan estadísticamente significativas individualmente (Newspaper p > 0.05)
+
+Los residuos muestran la diferencia entre los valores reales de los precios y los predichos.  
+
+* Residual standard error (desviacion estandar de los errores): 1,689 Mientras menor sea este valor mejor. Significa que el modelo se equivoca en +- 1,689
+* Multiple R-squared (R2): 0.8965. El modelo explica el 89,65% de la variabilidad de las ventas, que es un valor muy bueno
+* Adjusted R-squared (R2 ajustado): 0.8943. Se penaliza por tener variables innecesarias, aun asi llega al 89,43 %
+* P < 0.05: el modelo completo es estadisticamente significativo, es decir, al menos una variable explica las ventas aunque no todas lo hagan individualmente.
+
+```{r}
+# Grafico de residuos
+plot(lm_model, which = 1)
+```
+Este gráfico "Residuals vs Fitted" muestra si los residuos (errores) están distribuidos aleatoriamente alrededor de 0 (muestra si hay patrones en los errores del modelo)
+
+Si lo están, el modelo se ajusta bien (supuesto de linealidad).Si hay forma curva o patrón, entonces el modelo puede estar mal especificado.
+
+Lo ideal es que los puntos estén dispersos aleatoriamente alrededor del 0. Si se detecta alguna forma (por ejemplo, curva o embudo), podría indicar problemas como heterocedasticidad o no linealidad.
+
+Conclusiones del grafico:
+
+Los residuos parecen estar distribuidos de manera aleatoria en torno al eje 0, lo cual es un buen indicio de cumplimiento del supuesto de linealidad. 
+
+
+### Modelo Simple
+
+Utilizamos solo 1 variable como predictora. Podemos probar el modelo solo usando TV (inversion en publicidad en television) como variable predictora
+
+```{r}
+# Aplicamos el modelo de regresion lineal con 1 sola variable predictora
+lm_model_TV <- lm(Sales ~ TV, data = train_data)
+resumen <- summary(lm_model_TV)
+resumen
+
+r2_1variable <- resumen$r.squared
+r2_1ajustado <- resumen$adj.r.squared
+
+# Predicción en test
+pred_test <- predict(lm_model_TV, newdata = test_data)
+
+# Calcular R² en test
+rss_1 <- sum((test_data$Sales - pred_test)^2)
+tss_1 <- sum((test_data$Sales - mean(test_data$Sales))^2)
+r2_test_1 <- 1 - rss_1 / tss_1
+cat("El R2 del test es:", r2_test_1)
+
+```
+Aunque el modelo con solo TV como variable predictora es más simple y fácil de interpretar, su capacidad explicativa es menor (R2 80,46%)
+
+
+### Modelo optimizado con stepwise
+
+step() realiza una selección de variables en un modelo de regresión (lm) para encontrar un subconjunto más eficiente y explicativo, usando el criterio de AIC (Akaike Information Criterion).
+
+AIC (Criterio de Información de Akaike): mide el balance entre ajuste y complejidad. Menor AIC = mejor modelo.
+
+Hay tres modos:
+
+* backward: Empieza con todas las variables y va quitando una a una.
+* forward: 	Empieza con ninguna variable e intenta ir agregando.
+* both:	Combina los dos enfoques. Este es el más común.
+
+```{r}
+# Aplicamos el modelo de regresion lineal optimizando con stepwise
+lm_model <- lm(Sales ~ ., data = train_data)
+modelo_step <- step(lm_model, direction = "both")
+resumen <- summary(modelo_step)
+resumen
+
+r2_step <- resumen$r.squared
+r2_step_ajustado <- resumen$adj.r.squared
+
+# Predicción en test
+pred_test <- predict(modelo_step, newdata = test_data)
+
+# Calcular R² en test
+rss_step <- sum((test_data$Sales - pred_test)^2)
+tss_step <- sum((test_data$Sales - mean(test_data$Sales))^2)
+r2_test_step <- 1 - rss_step / tss_step
+cat("El R2 del test es:", r2_test_step)
+
+```
+Con este método, se seleccionaron un subconjunto de variables significativas del dataset, lo que permite un modelo más eficiente y con menos ruido, manteniendo un alto poder explicativo. Obtenemos un R2 de 89,65 % en entrenamiento y de 91,46% en test que es casi identico al R2 usando todas las variables. 
+
+
+## Conclusiones
+
+El modelo stepwise es el más eficiente en términos de precisión y simplicidad.
+
+
+```{r}
+# resumen con los resultados de los modelos
+modelo_resumen <- data.frame(
+  Modelo = c("lm (todas las variables)", "lm (solo TV)", "lm (stepwise)"),
+  R2_Entrenamiento = c(r2, r2_1variable, r2_step),
+  R2_Ajustado_Entrenamiento = c(r2_ajustado, r2_1ajustado, r2_step_ajustado),
+  R2_Test = c(r2_test, r2_test_1, r2_test_step),
+  Ajuste = c("Alto", "Medio","Alto"),
+  Complejidad = c("Alta, muchas variables", "Baja, solo 1 variable", "Moderada"),
+  Comentarios = c("Modelo completo", "Facil de interpretar pero explica menos", "Explica casi lo mismo pero con menos ruido")
+)
+
+modelo_resumen
+```
+#### lm (todas las variables)
+
+R2 Entrenamiento y Ajustado muy altos (un poco mas de 91% ), lo que indica que el modelo explica el 91% de la varianza en el conjunto de entrenamiento.
+R2 Test también alto (0.91)
+Ajuste: Muy bueno, pero el modelo usa todas las variables (incluye variables no significativas como Newspaper)
+
+
+#### lm (solo TV)
+
+R2 Entrenamiento y Test aceptables (alrededor de 80 %), considerando que se usa solo una variable.
+Ajuste: Bueno para su simplicidad, pero pierde capacidad predictiva comparado con los otros modelos.
+
+#### lm (stepwise)
+
+Desempeño casi idéntico al modelo con todas las variables tanto en entrenamiento como test.
+Ajuste: Excelente equilibrio entre precisión y complejidad.
+
+
+
+
